@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>网页版水果切切乐</title>
+    
     <style>
         html, body {
             width: 100%;
@@ -19,12 +20,28 @@
         }
 
         body {
-            /* 修复背景图片显示 */
-            background-image: 
-                radial-gradient(circle, rgba(0,0,0,0.1), rgba(0,0,0,0.6)),
-                repeating-linear-gradient(45deg, rgba(255,255,255,0.05) 0px, rgba(255,255,255,0.05) 2px, transparent 2px, transparent 12px),
-                linear-gradient(to bottom, #a0522d, #5c3317);
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            /* 简化背景，兼容所有低端机型 */
+            background-image: linear-gradient(to bottom, #a0522d, #5c3317);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        /* 加载层 */
+        #loading-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #8b5a2b;
+            color: #ffd700;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 99999;
+            font-size: 24px;
+            font-weight: bold;
+            transition: opacity 0.5s;
         }
 
         #game-container {
@@ -43,24 +60,6 @@
             height: 100%;
         }
 
-        /* 调试日志窗口 (默认隐藏，出错时显示) */
-        #debug-log {
-            display: none;
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            background: rgba(0, 0, 0, 0.8);
-            color: #ff4757;
-            font-family: monospace;
-            padding: 10px;
-            z-index: 9999;
-            pointer-events: none;
-            white-space: pre-wrap;
-            font-size: 14px;
-        }
-
-        /* UI 覆盖层 */
         .ui-layer {
             position: absolute;
             top: 0;
@@ -83,7 +82,7 @@
             text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
             display: flex;
             gap: 20px;
-            margin-top: 40px; /* 增加顶部间距避免遮挡 */
+            margin-top: 40px; 
         }
 
         .lives {
@@ -91,7 +90,6 @@
             font-size: 24px;
         }
 
-        /* 菜单屏幕 */
         #start-screen, #game-over-screen {
             position: absolute;
             top: 0;
@@ -151,7 +149,6 @@
             margin: 20px 0;
         }
 
-        /* 水印样式 */
         .watermark {
             position: absolute;
             top: 15px; 
@@ -164,7 +161,6 @@
             pointer-events: none; 
             z-index: 100;
             user-select: none;
-            font-family: "Microsoft YaHei", sans-serif;
             text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
             letter-spacing: 2px;
         }
@@ -172,15 +168,13 @@
 </head>
 <body>
 
-<div id="debug-log"></div>
+<div id="loading-screen">
+    <div>正在加载...</div>
+</div>
 
 <div id="game-container">
     <canvas id="gameCanvas"></canvas>
-
-    <!-- 水印 -->
     <div class="watermark">承龙游戏制作，盗版必究</div>
-
-    <!-- 游戏 UI -->
     <div class="ui-layer">
         <div class="score-board">
             <span id="score-display">分数: 0</span>
@@ -189,14 +183,12 @@
         <div class="lives" id="lives-display">❤️❤️❤️</div>
     </div>
 
-    <!-- 开始界面 -->
     <div id="start-screen">
         <h1>🍉 水果切切乐 🍌</h1>
         <p>手指划过屏幕切开水果<br>不要切到黑色炸弹！</p>
         <button id="start-btn">开始游戏</button>
     </div>
 
-    <!-- 结束界面 -->
     <div id="game-over-screen" class="hidden">
         <h1>游戏结束</h1>
         <p>本局得分</p>
@@ -206,43 +198,23 @@
 </div>
 
 <script>
-    // --- 全局错误捕获 (如果在手机上报错，会显示在屏幕顶部) ---
-    window.onerror = function(msg, url, line) {
-        const log = document.getElementById('debug-log');
-        if(log) {
-            log.style.display = 'block';
-            log.innerHTML += "错误: " + msg + " (行号: " + line + ")<br>";
-        }
-        return false;
-    };
-
-    // --- 游戏配置 ---
-    const canvas = document.getElementById('gameCanvas');
-    const ctx = canvas.getContext('2d'); 
+    // 全局变量定义
+    var canvas, ctx;
+    var scoreEl, bestScoreEl, livesEl, startScreen, gameOverScreen, finalScoreEl, startBtn, restartBtn;
+    var loadingScreen;
     
-    // UI 元素
-    const scoreEl = document.getElementById('score-display');
-    const bestScoreEl = document.getElementById('best-score-display');
-    const livesEl = document.getElementById('lives-display');
-    const startScreen = document.getElementById('start-screen');
-    const gameOverScreen = document.getElementById('game-over-screen');
-    const finalScoreEl = document.getElementById('final-score');
-    const startBtn = document.getElementById('start-btn');
-    const restartBtn = document.getElementById('restart-btn');
-
-    // 游戏状态
-    let gameState = 'MENU';
-    let score = 0;
-    let lives = 3;
-    let gameTime = 0;
+    var gameState = 'MENU';
+    var score = 0;
+    var bestScore = 0;
+    var lives = 3;
+    var gameTime = 0;
     
-    // 实体数组
-    let fruits = [];
-    let particles = [];
-    let trailPoints = [];
+    var fruits = [];
+    var particles = [];
+    var trailPoints = [];
+    var input = { x: 0, y: 0, isDown: false };
 
-    // 水果定义
-    const FRUIT_TYPES = [
+    var FRUIT_TYPES = [
         { emoji: '🍉', color: '#ff6b6b', points: 10, radius: 50 },
         { emoji: '🍌', color: '#ffeaa7', points: 15, radius: 45 },
         { emoji: '🍎', color: '#ff4757', points: 10, radius: 45 },
@@ -251,324 +223,141 @@
         { emoji: '🥥', color: '#dfe4ea', points: 25, radius: 48 },
         { emoji: '🥝', color: '#badc58', points: 15, radius: 45 }
     ];
+    var BOMB_TYPE = { emoji: '💣', color: '#2f3542', radius: 50 };
 
-    const BOMB_TYPE = { emoji: '💣', color: '#2f3542', radius: 50 };
-
-    // 输入追踪
-    const input = { x: 0, y: 0, isDown: false };
-
-    // --- 音频系统 (修复版) ---
-    let audioCtx = null;
-    let audioEnabled = true;
+    var audioCtx = null;
+    var audioEnabled = true;
 
     function initAudio() {
         try {
-            const AudioContext = window.AudioContext || window.webkitAudioContext;
-            if (!AudioContext) {
-                audioEnabled = false;
-                return;
-            }
-            if (!audioCtx) {
-                audioCtx = new AudioContext();
-            }
-            if (audioCtx.state === 'suspended') {
-                audioCtx.resume().catch(e => console.log("Audio resume failed"));
-            }
-        } catch (e) {
-            console.log("音频初始化异常，已静音");
-            audioEnabled = false;
-        }
+            var AudioContext = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContext) { audioEnabled = false; return; }
+            if (!audioCtx) audioCtx = new AudioContext();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        } catch (e) { audioEnabled = false; }
     }
 
     function playSound(type) {
         if (!audioEnabled || !audioCtx) return;
-        // 双重检查上下文状态
-        if (audioCtx.state === 'suspended') {
-             audioCtx.resume().catch(()=>{});
-             return; 
-        }
-
+        if (audioCtx.state === 'suspended') return;
         try {
-            const t = audioCtx.currentTime;
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            
+            var t = audioCtx.currentTime;
+            var osc = audioCtx.createOscillator();
+            var gain = audioCtx.createGain();
             if (type === 'slice') {
-                const bufferSize = audioCtx.sampleRate * 0.1;
-                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
-                const data = buffer.getChannelData(0);
-                for (let i = 0; i < bufferSize; i++) {
-                    data[i] = Math.random() * 2 - 1;
-                }
-                const noise = audioCtx.createBufferSource();
+                var bufferSize = audioCtx.sampleRate * 0.1;
+                var buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                var data = buffer.getChannelData(0);
+                for (var i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+                var noise = audioCtx.createBufferSource();
                 noise.buffer = buffer;
-                
-                const filter = audioCtx.createBiquadFilter();
+                var filter = audioCtx.createBiquadFilter();
                 filter.type = 'highpass';
                 filter.frequency.setValueAtTime(1000, t);
-                
                 noise.connect(filter);
                 filter.connect(gain);
-                
                 gain.gain.setValueAtTime(0.3, t);
                 gain.gain.exponentialRampToValueAtTime(0.01, t + 0.1);
-                
                 gain.connect(audioCtx.destination);
                 noise.start();
             } else if (type === 'throw') {
                 osc.type = 'sine';
                 osc.frequency.setValueAtTime(200, t);
                 osc.frequency.exponentialRampToValueAtTime(600, t + 0.1);
-                
                 gain.gain.setValueAtTime(0.05, t);
                 gain.gain.linearRampToValueAtTime(0, t + 0.15);
-                
                 osc.connect(gain);
                 gain.connect(audioCtx.destination);
                 osc.start();
                 osc.stop(t + 0.2);
             }
-        } catch (e) {
-            // 忽略播放错误
-        }
+        } catch (e) {}
     }
 
-    // --- 初始化与事件监听 ---
-    function resize() {
-        // 使用 documentElement.clientWidth 兼容部分旧安卓浏览器
-        canvas.width = window.innerWidth || document.documentElement.clientWidth;
-        canvas.height = window.innerHeight || document.documentElement.clientHeight;
+    function Fruit() { this.reset(); }
+    Fruit.prototype.reset = function() {
+        var isBomb = Math.random() < Math.min(0.1 + (gameTime * 0.0001), 0.3);
+        if (isBomb) { this.type = BOMB_TYPE; this.isBomb = true; } 
+        else { this.type = FRUIT_TYPES[Math.floor(Math.random() * FRUIT_TYPES.length)]; this.isBomb = false; }
+        var margin = 50;
+        this.x = Math.random() * (canvas.width - margin * 2) + margin;
+        this.y = canvas.height + 60;
+        var direction = this.x > canvas.width / 2 ? -1 : 1;
+        this.vx = (Math.random() * 2 + 1) * direction; 
+        this.gravity = 0.12; 
+        var targetHeight = canvas.height * (0.5 + Math.random() * 0.3);
+        this.vy = -Math.sqrt(2 * this.gravity * targetHeight);
+        this.rotation = 0;
+        this.rotationSpeed = (Math.random() - 0.5) * 0.2;
+        this.active = true;
+        this.sliced = false;
+        if (gameState === 'PLAYING') playSound('throw');
+    };
+    Fruit.prototype.update = function() {
+        if (!this.active) return;
+        this.x += this.vx; this.y += this.vy; this.vy += this.gravity; this.rotation += this.rotationSpeed;
+        if (this.x < this.type.radius) { this.x = this.type.radius; this.vx *= -0.5; }
+        else if (this.x > canvas.width - this.type.radius) { this.x = canvas.width - this.type.radius; this.vx *= -0.5; }
+        if (this.y > canvas.height + 70) {
+            this.active = false;
+            if (!this.isBomb && !this.sliced && gameState === 'PLAYING') loseLife();
+        }
+    };
+    Fruit.prototype.draw = function() {
+        if (!this.active || this.sliced) return;
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.rotation);
+        ctx.font = "80px Arial"; 
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(this.type.emoji, 0, 10); 
+        ctx.restore();
+    };
+
+    function Particle(x, y, color, isText, text) {
+        this.x = x; this.y = y; this.color = color;
+        this.isText = isText; this.text = text;
+        var angle = Math.random() * Math.PI * 2;
+        var speed = Math.random() * 4 + 2;
+        this.vx = Math.cos(angle) * speed;
+        this.vy = Math.sin(angle) * speed;
+        this.life = 1.0;
+        this.decay = Math.random() * 0.02 + 0.015;
+        this.gravity = 0.15;
+        this.size = Math.random() * 5 + 3;
+        this.rotation = Math.random() * Math.PI;
     }
-    window.addEventListener('resize', resize);
-    window.addEventListener('orientationchange', () => setTimeout(resize, 200)); 
-    resize();
-
-    function getEventPos(e) {
-        if (e.touches && e.touches.length > 0) {
-            return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    Particle.prototype.update = function() {
+        this.x += this.vx; this.y += this.vy; this.vy += this.gravity;
+        this.life -= this.decay;
+        if (this.isText) this.rotation += 0.1;
+    };
+    Particle.prototype.draw = function() {
+        ctx.globalAlpha = Math.max(0, this.life);
+        if (this.isText) {
+            ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.rotation);
+            ctx.font = "60px Arial"; ctx.fillText(this.text, 0, 0); ctx.restore();
+        } else {
+            ctx.fillStyle = this.color; ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2); ctx.fill();
         }
-        return { x: e.clientX, y: e.clientY };
-    }
+        ctx.globalAlpha = 1.0;
+    };
 
-    function handleInputStart(e) {
-        if (e.type === 'mousedown' && e.button !== 0) return;
-        if (e.type === 'touchstart') e.preventDefault();
-        
-        input.isDown = true;
-        const pos = getEventPos(e);
-        input.x = pos.x;
-        input.y = pos.y;
-        trailPoints = [];
-    }
-
-    function handleInputMove(e) {
-        if (!input.isDown) return;
-        e.preventDefault(); 
-        const pos = getEventPos(e);
-        input.x = pos.x;
-        input.y = pos.y;
-        addTrailPoint(input.x, input.y);
-        checkCollisions(input.x, input.y);
-    }
-
-    function handleInputEnd(e) {
-        input.isDown = false;
-        trailPoints = [];
-    }
-
-    // 鼠标事件
-    canvas.addEventListener('mousedown', handleInputStart);
-    canvas.addEventListener('mousemove', handleInputMove);
-    window.addEventListener('mouseup', handleInputEnd);
-
-    // 触摸事件
-    canvas.addEventListener('touchstart', handleInputStart, {passive: false});
-    canvas.addEventListener('touchmove', handleInputMove, {passive: false});
-    window.addEventListener('touchend', handleInputEnd);
-
-    startBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        initAudio(); 
-        startGame();
-    });
-    
-    startBtn.addEventListener('touchstart', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        initAudio(); 
-        startGame();
-    }, {passive: false});
-
-    restartBtn.addEventListener('click', startGame);
-    restartBtn.addEventListener('touchstart', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        startGame();
-    }, {passive: false});
-
-    // --- 修复 LocalStorage 崩溃问题 ---
-    let bestScore = 0;
-    try {
-        bestScore = localStorage.getItem('fruitNinjaBestScore') || 0;
-    } catch (e) {
-        // LocalStorage 不可用
-    }
-    bestScoreEl.innerText = `最高: ${bestScore}`;
-
-    // --- 游戏类 ---
-
-    class Fruit {
-        constructor() {
-            this.reset();
-        }
-
-        reset() {
-            const isBomb = Math.random() < Math.min(0.1 + (gameTime * 0.0001), 0.3);
-            if (isBomb) {
-                this.type = BOMB_TYPE;
-                this.isBomb = true;
-            } else {
-                this.type = FRUIT_TYPES[Math.floor(Math.random() * FRUIT_TYPES.length)];
-                this.isBomb = false;
-            }
-
-            const margin = 50;
-            this.x = Math.random() * (canvas.width - margin * 2) + margin;
-            this.y = canvas.height + 60;
-            
-            const direction = this.x > canvas.width / 2 ? -1 : 1;
-            this.vx = (Math.random() * 2 + 1) * direction; 
-            
-            this.gravity = 0.12; 
-            const targetHeight = canvas.height * (0.5 + Math.random() * 0.3);
-            this.vy = -Math.sqrt(2 * this.gravity * targetHeight);
-            
-            this.rotation = 0;
-            this.rotationSpeed = (Math.random() - 0.5) * 0.2;
-            this.active = true;
-            this.sliced = false;
-
-            if (gameState === 'PLAYING') playSound('throw');
-        }
-
-        update() {
-            if (!this.active) return;
-            this.x += this.vx;
-            this.y += this.vy;
-            this.vy += this.gravity;
-            this.rotation += this.rotationSpeed;
-
-            if (this.x < this.type.radius) {
-                this.x = this.type.radius;
-                this.vx *= -0.5;
-            } else if (this.x > canvas.width - this.type.radius) {
-                this.x = canvas.width - this.type.radius;
-                this.vx *= -0.5;
-            }
-
-            if (this.y > canvas.height + 70) {
-                this.active = false;
-                if (!this.isBomb && !this.sliced && gameState === 'PLAYING') {
-                    loseLife();
-                }
-            }
-        }
-
-        draw() {
-            if (!this.active || this.sliced) return;
-            ctx.save();
-            ctx.translate(this.x, this.y);
-            ctx.rotate(this.rotation);
-            // 兼容性字体设置
-            ctx.font = "80px 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', Arial, sans-serif";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillText(this.type.emoji, 0, 10); 
-            ctx.restore();
-        }
-    }
-
-    class Particle {
-        constructor(x, y, color, isText = false, text = '') {
-            this.x = x;
-            this.y = y;
-            this.color = color;
-            this.isText = isText;
-            this.text = text;
-            const angle = Math.random() * Math.PI * 2;
-            const speed = Math.random() * 4 + 2;
-            this.vx = Math.cos(angle) * speed;
-            this.vy = Math.sin(angle) * speed;
-            this.life = 1.0;
-            this.decay = Math.random() * 0.02 + 0.015;
-            this.gravity = 0.15;
-            this.size = Math.random() * 5 + 3;
-            this.rotation = Math.random() * Math.PI;
-        }
-
-        update() {
-            this.x += this.vx;
-            this.y += this.vy;
-            this.vy += this.gravity;
-            this.life -= this.decay;
-            if (this.isText) this.rotation += 0.1;
-        }
-
-        draw() {
-            ctx.globalAlpha = Math.max(0, this.life);
-            if (this.isText) {
-                ctx.save();
-                ctx.translate(this.x, this.y);
-                ctx.rotate(this.rotation);
-                ctx.font = "60px Arial";
-                ctx.fillText(this.text, 0, 0);
-                ctx.restore();
-            } else {
-                ctx.fillStyle = this.color;
-                ctx.beginPath();
-                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
-                ctx.fill();
-            }
-            ctx.globalAlpha = 1.0;
-        }
-    }
-
-    class FloatingText {
-        constructor(x, y, text) {
-            this.x = x;
-            this.y = y;
-            this.text = text;
-            this.life = 1.0;
-            this.vy = -2;
-        }
-        update() { this.y += this.vy; this.life -= 0.02; }
-        draw() {
-            ctx.globalAlpha = Math.max(0, this.life);
-            ctx.fillStyle = "#fff";
-            ctx.strokeStyle = "#000";
-            ctx.lineWidth = 2;
-            ctx.font = "bold 40px Arial";
-            ctx.strokeText(this.text, this.x, this.y);
-            ctx.fillText(this.text, this.x, this.y);
-            ctx.globalAlpha = 1.0;
-        }
-    }
-
-    // --- 游戏循环与逻辑 ---
+    function FloatingText(x, y, text) { this.x = x; this.y = y; this.text = text; this.life = 1.0; this.vy = -2; }
+    FloatingText.prototype.update = function() { this.y += this.vy; this.life -= 0.02; };
+    FloatingText.prototype.draw = function() {
+        ctx.globalAlpha = Math.max(0, this.life);
+        ctx.fillStyle = "#fff"; ctx.strokeStyle = "#000"; ctx.lineWidth = 2; ctx.font = "bold 40px Arial";
+        ctx.strokeText(this.text, this.x, this.y); ctx.fillText(this.text, this.x, this.y);
+        ctx.globalAlpha = 1.0;
+    };
 
     function startGame() {
-        score = 0;
-        lives = 3;
-        gameTime = 0;
-        fruits = [];
-        particles = [];
-        trailPoints = [];
+        score = 0; lives = 3; gameTime = 0;
+        fruits = []; particles = []; trailPoints = [];
         updateUI();
-        
         startScreen.classList.add('hidden');
         gameOverScreen.classList.add('hidden');
-        
         gameState = 'PLAYING';
         spawnLoop();
         requestAnimationFrame(gameLoop);
@@ -576,140 +365,120 @@
 
     function spawnLoop() {
         if (gameState !== 'PLAYING') return;
-        const baseInterval = 1500;
-        const interval = Math.max(600, baseInterval - (gameTime * 0.2));
-        
+        var interval = Math.max(600, 1500 - (gameTime * 0.2));
         fruits.push(new Fruit());
         if (Math.random() < 0.2 && gameTime > 500) fruits.push(new Fruit());
-
-        fruits = fruits.filter(f => f.active);
+        fruits = fruits.filter(function(f) { return f.active; });
         setTimeout(spawnLoop, interval);
     }
 
-    function addTrailPoint(x, y) {
-        trailPoints.push({ x, y, life: 1.0 });
-    }
-
+    function addTrailPoint(x, y) { trailPoints.push({ x: x, y: y, life: 1.0 }); }
     function updateTrail() {
-        for (let i = trailPoints.length - 1; i >= 0; i--) {
+        for (var i = trailPoints.length - 1; i >= 0; i--) {
             trailPoints[i].life -= 0.15;
             if (trailPoints[i].life <= 0) trailPoints.splice(i, 1);
         }
     }
-
     function drawTrail() {
         if (trailPoints.length < 2) return;
         ctx.beginPath();
         ctx.moveTo(trailPoints[0].x, trailPoints[0].y);
-        for (let i = 1; i < trailPoints.length; i++) {
-            const p = trailPoints[i];
-            ctx.strokeStyle = `rgba(255, 255, 255, ${p.life})`;
+        for (var i = 1; i < trailPoints.length; i++) {
+            var p = trailPoints[i];
+            ctx.strokeStyle = "rgba(255, 255, 255, " + p.life + ")";
             ctx.lineWidth = p.life * 15;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round'; ctx.lineJoin = 'round';
             ctx.lineTo(p.x, p.y);
         }
-        ctx.stroke();
-        ctx.shadowBlur = 15;
-        ctx.shadowColor = '#00ffff';
-        ctx.stroke();
-        ctx.shadowBlur = 0;
+        ctx.stroke(); ctx.shadowBlur = 15; ctx.shadowColor = '#00ffff'; ctx.stroke(); ctx.shadowBlur = 0;
     }
 
     function checkCollisions(x, y) {
-        if (trailPoints.length < 2) return; 
-        fruits.forEach(fruit => {
+        if (trailPoints.length < 2) return;
+        fruits.forEach(function(fruit) {
             if (fruit.active && !fruit.sliced) {
-                const dx = x - fruit.x;
-                const dy = y - fruit.y;
-                if (dx*dx + dy*dy < fruit.type.radius * fruit.type.radius * 1.5) {
-                    sliceFruit(fruit);
-                }
+                var dx = x - fruit.x; var dy = y - fruit.y;
+                if (dx*dx + dy*dy < fruit.type.radius * fruit.type.radius * 1.5) sliceFruit(fruit);
             }
         });
     }
 
     function sliceFruit(fruit) {
-        fruit.sliced = true;
-        playSound('slice');
-
-        if (fruit.isBomb) {
-            createExplosion(fruit.x, fruit.y);
-            triggerGameOver();
-        } else {
-            score += fruit.type.points;
-            updateUI();
-            for (let i = 0; i < 10; i++) {
-                particles.push(new Particle(fruit.x, fruit.y, fruit.type.color));
-            }
-            particles.push(new FloatingText(fruit.x, fruit.y, `+${fruit.type.points}`));
-            
-            // 残骸
-            const p1 = new Particle(fruit.x, fruit.y, null, true, fruit.type.emoji);
-            p1.vx = -4; p1.vy = -4;
-            const p2 = new Particle(fruit.x, fruit.y, null, true, fruit.type.emoji);
-            p2.vx = 4; p2.vy = -4;
-            particles.push(p1, p2);
+        fruit.sliced = true; playSound('slice');
+        if (fruit.isBomb) { createExplosion(fruit.x, fruit.y); triggerGameOver(); }
+        else {
+            score += fruit.type.points; updateUI();
+            for (var i = 0; i < 10; i++) particles.push(new Particle(fruit.x, fruit.y, fruit.type.color));
+            particles.push(new FloatingText(fruit.x, fruit.y, "+" + fruit.type.points));
+            var p1 = new Particle(fruit.x, fruit.y, null, true, fruit.type.emoji); p1.vx = -4; p1.vy = -4; particles.push(p1);
+            var p2 = new Particle(fruit.x, fruit.y, null, true, fruit.type.emoji); p2.vx = 4; p2.vy = -4; particles.push(p2);
         }
     }
 
     function createExplosion(x, y) {
-        for (let i = 0; i < 30; i++) {
-            particles.push(new Particle(x, y, '#ff0000'));
-        }
-        ctx.fillStyle = 'white';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        for (var i = 0; i < 30; i++) particles.push(new Particle(x, y, '#ff0000'));
+        ctx.fillStyle = 'white'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
 
-    function loseLife() {
-        lives--;
-        updateUI();
-        if (lives <= 0) triggerGameOver();
-    }
-
-    function updateUI() {
-        scoreEl.innerText = `分数: ${score}`;
-        let hearts = '';
-        for(let i=0; i<lives; i++) hearts += '❤️';
-        livesEl.innerText = hearts;
-    }
-
+    function loseLife() { lives--; updateUI(); if (lives <= 0) triggerGameOver(); }
+    function updateUI() { scoreEl.innerText = "分数: " + score; var hearts = ''; for(var i=0; i<lives; i++) hearts += '❤️'; livesEl.innerText = hearts; }
     function triggerGameOver() {
-        gameState = 'GAMEOVER';
-        finalScoreEl.innerText = score;
-        if (score > bestScore) {
-            bestScore = score;
-            try {
-                localStorage.setItem('fruitNinjaBestScore', bestScore);
-            } catch (e) {}
-            bestScoreEl.innerText = `最高: ${bestScore}`;
-        }
+        gameState = 'GAMEOVER'; finalScoreEl.innerText = score;
+        if (score > bestScore) { bestScore = score; try { localStorage.setItem('fruitNinjaBestScore', bestScore); } catch (e) {} bestScoreEl.innerText = "最高: " + bestScore; }
         gameOverScreen.classList.remove('hidden');
     }
 
     function gameLoop() {
         if (gameState !== 'PLAYING' && particles.length === 0) return;
-
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-        if (gameState === 'PLAYING') {
-            gameTime++;
-            fruits.forEach(f => { f.update(); f.draw(); });
-        }
-
-        for (let i = particles.length - 1; i >= 0; i--) {
-            particles[i].update();
-            particles[i].draw();
-            if (particles[i].life <= 0) particles.splice(i, 1);
-        }
-
-        updateTrail();
-        drawTrail();
-
-        if (gameState === 'PLAYING' || particles.length > 0) {
-            requestAnimationFrame(gameLoop);
-        }
+        if (gameState === 'PLAYING') { gameTime++; fruits.forEach(function(f) { f.update(); f.draw(); }); }
+        for (var i = particles.length - 1; i >= 0; i--) { particles[i].update(); particles[i].draw(); if (particles[i].life <= 0) particles.splice(i, 1); }
+        updateTrail(); drawTrail();
+        if (gameState === 'PLAYING' || particles.length > 0) requestAnimationFrame(gameLoop);
     }
+
+    function getEventPos(e) {
+        if (e.touches && e.touches.length > 0) return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        return { x: e.clientX, y: e.clientY };
+    }
+    function handleStart(e) {
+        if (e.type === 'mousedown' && e.button !== 0) return;
+        if (e.type === 'touchstart') e.preventDefault();
+        input.isDown = true; var pos = getEventPos(e); input.x = pos.x; input.y = pos.y; trailPoints = [];
+    }
+    function handleMove(e) {
+        if (!input.isDown) return; e.preventDefault();
+        var pos = getEventPos(e); input.x = pos.x; input.y = pos.y; addTrailPoint(input.x, input.y); checkCollisions(input.x, input.y);
+    }
+    function handleEnd(e) { input.isDown = false; trailPoints = []; }
+
+    function init() {
+        loadingScreen = document.getElementById('loading-screen');
+        canvas = document.getElementById('gameCanvas'); ctx = canvas.getContext('2d');
+        scoreEl = document.getElementById('score-display'); bestScoreEl = document.getElementById('best-score-display');
+        livesEl = document.getElementById('lives-display'); startScreen = document.getElementById('start-screen');
+        gameOverScreen = document.getElementById('game-over-screen'); finalScoreEl = document.getElementById('final-score');
+        startBtn = document.getElementById('start-btn'); restartBtn = document.getElementById('restart-btn');
+
+        function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+        window.addEventListener('resize', resize); resize();
+
+        canvas.addEventListener('mousedown', handleStart); canvas.addEventListener('mousemove', handleMove); window.addEventListener('mouseup', handleEnd);
+        canvas.addEventListener('touchstart', handleStart, {passive: false}); canvas.addEventListener('touchmove', handleMove, {passive: false}); window.addEventListener('touchend', handleEnd);
+
+        startBtn.addEventListener('click', function(e) { e.preventDefault(); initAudio(); startGame(); });
+        startBtn.addEventListener('touchstart', function(e) { e.preventDefault(); initAudio(); startGame(); }, {passive: false});
+        restartBtn.addEventListener('click', startGame);
+        restartBtn.addEventListener('touchstart', function(e) { e.preventDefault(); startGame(); }, {passive: false});
+
+        try { bestScore = localStorage.getItem('fruitNinjaBestScore') || 0; } catch (e) {}
+        bestScoreEl.innerText = "最高: " + bestScore;
+        
+        setTimeout(function(){ loadingScreen.style.opacity = '0'; setTimeout(function(){ loadingScreen.style.display = 'none'; }, 500); }, 500);
+    }
+
+    window.addEventListener('load', init);
 </script>
 </body>
 </html>
+
